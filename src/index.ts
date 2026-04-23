@@ -1,10 +1,11 @@
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
-import { generateText } from 'ai';
+import { generateText, Output } from 'ai';
+import { z } from 'zod';
 
 const INTERACTION_ID_HEADER = 'X-Interaction-Id';
 
 export default {
-	async fetch(request: Request, env: Env): Promise<Response> {
+	async fetch(request: Reques, env: Env): Promise<Response> {
 		const url = new URL(request.url);
 
 		if (request.method === 'GET' && url.pathname === '/') {
@@ -62,6 +63,44 @@ export default {
 				return Response.json({
 					answer: result.text || 'N/A',
 				});
+			}
+			case 'JSON_MODE': {
+				if (!env.DEV_SHOWDOWN_API_KEY) {
+					throw new Error('DEV_SHOWDOWN_API_KEY is required');
+				}
+
+				const workshopLlm = createWorkshopLlm(env.DEV_SHOWDOWN_API_KEY, interactionId);
+				const { output } = await generateText({
+					model: workshopLlm.chatModel('deli-4'),
+					output: Output.object({
+						schema: z.object({
+							name: z.string(),
+							price: z.number(),
+							currency: z.string(),
+							inStock: z.boolean(),
+							dimensions: z.object({
+								length: z.number(),
+								width: z.number(),
+								height: z.number(),
+								unit: z.string(),
+							}),
+							manufacturer: z.object({
+								name: z.string(),
+								country: z.string(),
+								website: z.string(),
+							}),
+							specifications: z.object({
+								weight: z.number(),
+								weightUnit: z.string(),
+								warrantyMonths: z.number(),
+							}),
+						}),
+					}),
+					system: 'You are a product data extractor. Extract structured product information from the given description.',
+					prompt: payload.description,
+				});
+
+				return Response.json(output);
 			}
 				default:
 					return new Response('Solver not found', { status: 404 });
